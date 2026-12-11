@@ -7,19 +7,25 @@ data for **Alameda County**, updated every 2 days via
 ## What this tracks
 
 This repository automatically downloads child care provider licensing records from
-the [CHHS Open Data Portal](https://data.chhs.ca.gov/dataset/ccl-facilities) (CKAN dataset `46ffcbdf-4874-4cc1-92c2-fb715e3ad014`) and commits the results to
-git. By diffing commits you can see exactly which providers were added, removed, or
-changed their status over time.
+CCLD's own [Care Facility Search download](https://www.ccld.dss.ca.gov/carefacilitysearch/DownloadData)
+and commits the results to git. By diffing commits you can see exactly which providers
+were added, removed, or changed their status over time.
 
 Two datasets are tracked:
 
-| File | Description | CKAN Resource ID |
+| File | Description | Download (`DownloadStateData?id=`) |
 |------|-------------|-----------------|
-| `data/centers.csv` | Child Care Centers | `7aed8063-cea7-4367-8651-c81643164ae0` |
-| `data/homes.csv` | Family Child Care Homes | `4b5cc48d-03b1-4f42-a7d1-b9816903eb2b` |
+| `data/centers.csv` | Child Care Centers | `ChildCareCenters` |
+| `data/homes.csv` | Family Child Care Homes licensed for more than 8 children | `CHILDCAREHOMEmorethan8` |
 
 Both datasets are filtered to **Alameda County** and sourced from the California
-Department of Social Services (CDSS).
+Department of Social Services (CDSS). **Small family child care homes (8 or fewer
+children) are in neither file**: CCLD publishes no bulk list of them. Look them up one
+license at a time with `verify.py` (the Transparency API's `FacilityDetail`).
+
+Until December 2026 this repo scraped the CHHS Open Data Portal copy of the same data
+(CKAN dataset `46ffcbdf-4874-4cc1-92c2-fb715e3ad014`). That copy stopped refreshing at
+its 2025-05-25 file; the commits before the switch hold it, and the git history keeps it.
 
 ## How to see what changed
 
@@ -100,7 +106,7 @@ confirm the documented endpoints still exist.
 │   └── transparency-api.md        # Reverse-engineered per-facility JSON API
 ├── scripts/
 │   └── discover_endpoints.py      # Playwright-based API rediscovery tool
-├── scrape.py                      # Bulk CKAN scraper (stdlib only)
+├── scrape.py                      # Bulk CCLD download scraper (stdlib only)
 ├── verify.py                      # Per-facility verifier using transparencyapi
 └── README.md
 ```
@@ -110,12 +116,14 @@ confirm the documented endpoints still exist.
 A [GitHub Actions](https://docs.github.com/en/actions) workflow runs `scrape.py` every
 2 days at 06:00 UTC. The script:
 
-1. Fetches all records from each CKAN datastore resource (paginating with `limit=5000`)
+1. Downloads each statewide CCLD file and keeps the Alameda County rows and the
+   columns the CKAN feed published (the download's visit and citation columns are dropped)
 2. Normalizes the publisher's zero-padded integers and M/D/YYYY dates to unpadded
    integers and ISO timestamps, then saves sorted, deterministically ordered CSV files
    so diffs only show real changes
-3. Writes a `data/metadata.json` with the scrape timestamp, row counts, and CDSS extract
-   date (`file_date`)
+3. Writes a `data/metadata.json` with the scrape timestamp, row counts, and `file_date`.
+   The download carries no extract date, so `file_date` is the day the scraper first saw
+   the current content: an unchanged scrape keeps it, any change sets it to today (UTC)
 4. Commits and pushes **only if the data changed**
 
 This technique was popularized by Simon Willison —
