@@ -14,11 +14,11 @@ against the canonical CCLD record (May 2026).
 
 ## Why this matters
 
-The [CHHS Open Data Portal CKAN](https://data.chhs.ca.gov/) feed (used by `scrape.py` in this
-repo) is the **bulk inventory**: one row per facility, ~2,000 facilities for Alameda
-County. CDSS refreshes it on no declared schedule. As of 2026-10-07 the newest data is
-from May 2025: the per-type resources were last modified 2025-05-27, every row carries
-`file_date` 05252025, and the bulk zip rebuilt 2025-11-06 has the same facility counts.
+CCLD's statewide download (`DownloadStateData`, used by `scrape.py` in this repo) is the
+**bulk inventory**: one row per facility, ~2,000 centers and large family child care homes
+for Alameda County, current to within days. It has no small family child care homes. The
+[CHHS Open Data Portal CKAN](https://data.chhs.ca.gov/) copy of the same files stopped
+refreshing at its May 2025 file (`file_date` 05252025) and has no small homes either.
 
 The Transparency API is the **per-facility detail layer**:
 
@@ -99,7 +99,7 @@ Full record for one facility. Returns `{FacilityDetail: {…}, TSO: {…}}`.
 `TSO` is the Transparency Site Override block — meant to surface administrative
 actions (revocation, civil penalty, etc.). In practice every TSO record sampled
 during reverse-engineering returned the default empty shape, including facilities
-flagged `ON PROBATION` in CKAN — see the "STATUS taxonomy" section below:
+flagged `ON PROBATION` in the bulk file — see the "STATUS taxonomy" section below:
 
 ```json
 { "FacilityNumber": "", "CaseClosed": false, "PleadingDate": "1/1/0001", "ActionType": "" }
@@ -117,7 +117,7 @@ but visible to `FacilityDetail`.
 
 #### STATUS taxonomy (observed)
 
-`FacilityDetail.STATUS` is more granular than the CKAN `facility_status` column.
+`FacilityDetail.STATUS` is more granular than the bulk file's `facility_status` column.
 Values sampled from Alameda data in May 2026:
 
 | API `STATUS` | Meaning |
@@ -135,18 +135,18 @@ Values sampled from Alameda data in May 2026:
 Other closure reasons surely exist (revocation, death, etc.) but weren't in the
 sample.
 
-##### Where CKAN and the API disagree
+##### Where the bulk file and the API disagree
 
-| CKAN `facility_status` | What the API returns |
+| Bulk `facility_status` | What the API returns |
 |------------------------|---------------------|
 | `LICENSED` | `Licensed` (~85% of sampled), occasionally `Licensed/Pending Increase`, rarely `Closed, Non-payment` (API is fresher) |
-| `CLOSED` | Always a `Closed, …` reason — the API exposes the *why*, CKAN doesn't |
+| `CLOSED` | Always a `Closed, …` reason — the API exposes the *why*, the bulk file doesn't |
 | `PENDING` | Splits across `Pending`, `Provisional License`, `Application Withdrawn`, or already-promoted-to `Licensed` |
-| `INACTIVE` | Empty `STATUS` for 19 of 20 sampled — the API effectively does not surface inactive facilities. Treat CKAN as the only source for this status. |
-| `ON PROBATION` | `Licensed` with an empty `TSO` block — **probation is hidden by the Transparency API**. CKAN is the only public source. |
+| `INACTIVE` | Empty `STATUS` for 19 of 20 sampled — the API effectively does not surface inactive facilities. Treat the bulk file as the only source for this status. |
+| `ON PROBATION` | `Licensed` with an empty `TSO` block — **probation is hidden by the Transparency API**. The bulk file is the only public source. |
 
-Practical implication: when comparing CKAN and API state, never assume drift means
-the API is wrong. The two are answering different questions — CKAN is the
+Practical implication: when comparing bulk and API state, never assume drift means
+the API is wrong. The two are answering different questions — the bulk file is the
 administrative roster, the API is the enforcement-facing public view, and the
 enforcement view deliberately omits probation and inactive states.
 
@@ -204,7 +204,9 @@ Gotchas:
 
 - `facType=0` (Small FCC) returns 400 *Invalid Request parameter values*. The public
   form blocks unfiltered Small FCC searches entirely; the API enforces the same
-  block. Use the open data CKAN feed for bulk Small FCC enumeration.
+  block. No bulk file lists Small FCCs either (the CCLD download and the CKAN feed both
+  stop at homes licensed for more than 8), so Small FCC status comes only from
+  `FacilityDetail`, one known license at a time.
 - `facType=All` returns 400.
 - The 250-result cap is hard. There's no `offset` / `page` parameter. If you need
   more than 250 facilities of a type, filter by ZIP or city.
@@ -213,7 +215,7 @@ Gotchas:
   both. Confirmed across `facType=850`, `840`, and `860`.
 - `facType=845` ("Child Care Center" per the `Group/` taxonomy) contains only 4
   records statewide as of May 2026 — likely a deprecated/legacy bucket. The bulk
-  of facilities CKAN labels `DAY CARE CENTER` (642 in Alameda) live in
+  of facilities the bulk file labels `DAY CARE CENTER` (642 in Alameda) live in
   `facType=850` (Child Care Center Preschool) here. Cross-check the `Group/`
   taxonomy against actual record counts before designing around any facType.
 
@@ -310,7 +312,7 @@ def verify(facnum: str) -> dict | None:
 ### Detect a licensee that changed legal name
 
 Compare `FacilityDetail.LICENSEENAME` against `data/centers.csv:licensee_name` over
-two snapshots — drift on the API side without a CKAN refresh indicates a name change
+two snapshots — drift on the API side without a bulk-file change indicates a name change
 not yet reflected in the open data extract.
 
 ## What this is good for
@@ -322,15 +324,13 @@ not yet reflected in the open data extract.
   listed against "Little Sunflowers Center" by a Bananas R&R record, but the API
   shows it belongs to "JOHNSON III, JOHNNY" (FCC).
 - **Reading evaluation report dates** without scraping the SPA.
-- **Watching for newly-issued licenses** between CKAN refreshes (CKAN lags by weeks).
+- **Status of Small FCCs**, which no bulk file lists.
 
 ## What this is not good for
 
-- **Bulk enumeration**: 250-result cap and no offset. Use the CKAN feed.
+- **Bulk enumeration**: 250-result cap and no offset. Use the bulk download (`scrape.py`).
 - **Anything for Small FCCs in aggregate**: `facType=0` is blocked.
 - **Reading the actual PDF reports**: `REPORTPAGE` URLs are internal-only.
-- **Real-time changes**: data appears to update on the same cadence as CKAN, not
-  faster.
 
 ## How this was discovered
 
